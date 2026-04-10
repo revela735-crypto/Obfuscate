@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Velz VM Compiler</title>
+<style>
+body{background:#0f0f0f;color:#fff;font-family:monospace;padding:20px;}
+textarea,input,button{
+    width:100%;
+    margin-top:10px;
+    padding:10px;
+    background:#1a1a1a;
+    color:#fff;
+    border:none;
+    border-radius:6px;
+}
+button{background:#333;cursor:pointer;}
+button:hover{background:#555;}
+.row{display:flex;gap:10px;}
+.row button{flex:1;}
+</style>
+</head>
+<body>
+
+<h2>VM Compiler (Executor Safe)</h2>
+
+<label>Custom Layer (1 - 5)</label>
+<input type="number" id="layer" value="2" min="1" max="5">
+
+<textarea id="input">print("Hello World")</textarea>
+
+<div class="row">
+    <button onclick="run()">COMPILE</button>
+    <button onclick="copyOut()">COPY</button>
+    <button onclick="clearAll()">CLEAR</button>
+</div>
+
+<textarea id="output"></textarea>
+
+<script>
+function rand(min,max){
+    return Math.floor(Math.random()*(max-min))+min
+}
+
+function genMap(){
+    return {
+        LOADK: rand(50,150),
+        PRINT: rand(150,250),
+        MOVE: rand(250,350)
+    }
+}
+
+// TRANSLATOR
+function translate(code, map){
+    let lines = code.split("\n")
+    let bc = []
+
+    lines.forEach(line=>{
+        line = line.trim()
+
+        let p = line.match(/print\\("(.*?)"\\)/)
+        if(p){
+            bc.push(`${map.LOADK}|0|${p[1]}`)
+            bc.push(`${map.PRINT}|0`)
+        }
+
+        let v = line.match(/(\\w+)\\s*=\\s*"(.*?)"/)
+        if(v){
+            bc.push(`${map.LOADK}|${v[1]}|${v[2]}`)
+        }
+    })
+
+    return bc.join(";") + ";"
+}
+
+// VM
+function buildVM(bytecode, map){
+return `
+local bc = "${bytecode}"
+
+local function split(str,sep)
+    local t={}
+    for s in string.gmatch(str,"([^"..sep.."]+)") do
+        table.insert(t,s)
+    end
+    return t
+end
+
+local code = {}
+
+for inst in string.gmatch(bc,"([^;]+)") do
+    local p = split(inst,"|")
+    table.insert(code,p)
+end
+
+local R = {}
+local pc = 1
+
+local handlers = {}
+
+handlers[${map.LOADK}] = function(a,b)
+    R[a] = b
+end
+
+handlers[${map.PRINT}] = function(a)
+    print(R[a])
+end
+
+handlers[${map.MOVE}] = function(a,b)
+    R[a] = R[b]
+end
+
+while pc <= #code do
+    local inst = code[pc]
+    local op = tonumber(inst[1])
+
+    local h = handlers[op]
+    if h then
+        h(inst[2], inst[3])
+    else
+        local fake = pc * 2
+    end
+
+    pc = pc + 1
+end
+`
+}
+
+// ENCODE
+function encode(str){
+    let key = rand(5,15)
+    let arr = []
+
+    for(let i=0;i<str.length;i++){
+        let c = str.charCodeAt(i)
+        c = (c + key) ^ key
+        arr.push(c)
+    }
+
+    return {arr,key}
+}
+
+function layer(d){
+return `
+local t = {${d.arr.join(",")}}
+
+local function dec(a)
+    local s=""
+    for i=1,#a do
+        local v=a[i]
+        v = (v ^ ${d.key}) - ${d.key}
+        s = s..string.char(v)
+    end
+    return s
+end
+
+local l = loadstring or load
+l(dec(t))()
+`
+}
+
+// MAIN
+function run(){
+    let code = document.getElementById("input").value
+    let layers = parseInt(document.getElementById("layer").value)
+
+    let map = genMap()
+    let bc = translate(code, map)
+    let vm = buildVM(bc, map)
+
+    let current = vm
+
+    for(let i=0;i<layers;i++){
+        current = layer(encode(current))
+    }
+
+    document.getElementById("output").value = current
+}
+
+// COPY
+function copyOut(){
+    let out = document.getElementById("output")
+    out.select()
+    document.execCommand("copy")
+}
+
+// CLEAR
+function clearAll(){
+    document.getElementById("input").value = ""
+    document.getElementById("output").value = ""
+}
+</script>
+
+</body>
+</html>
